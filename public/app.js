@@ -22,6 +22,22 @@ const els = {
   hideFreeToggle: document.getElementById('hide-free-toggle'),
   hideFreeLabel: document.getElementById('hide-free-label'),
   filterNote: document.getElementById('filter-note'),
+  modeButtons: Array.from(document.querySelectorAll('.mode-option')),
+  tokenBlock: document.getElementById('token-block'),
+  tokenInput: document.getElementById('webapi-token'),
+  tokenClear: document.getElementById('token-clear-btn'),
+  tokenHelpBtn: document.getElementById('token-help-btn'),
+  tokenDialog: document.getElementById('token-dialog'),
+  tokenDialogClose: document.getElementById('token-dialog-close'),
+  tokenDialogOk: document.getElementById('token-dialog-ok'),
+  availableOnlyToggle: document.getElementById('available-only-toggle'),
+  availableOnlyLabel: document.getElementById('available-only-label'),
+  familyStats: document.getElementById('family-stats'),
+  statTotal: document.getElementById('stat-total'),
+  statPersonal: document.getElementById('stat-personal'),
+  statFamily: document.getElementById('stat-family'),
+  statUnavailable: document.getElementById('stat-unavailable'),
+  urlHint: document.getElementById('url-hint'),
   copyBtn: document.getElementById('copy-btn'),
   downloadBtn: document.getElementById('download-btn'),
   toast: document.getElementById('toast'),
@@ -37,14 +53,20 @@ let toastTimer = null;
 let copyTimer = null;
 let currentProfile = null;
 
-// Данные последнего ответа сервера и состояние фильтра бесплатных игр.
+// Данные последнего ответа сервера и состояние фильтров.
 const state = {
-  games: [],          // [{ name, isFree: true | false | null }]
-  hideFree: false,
+  mode: 'personal',   // 'personal' | 'family'
+  games: [],          // [{ name, isFree, playable, ownedByMe }]
+  hideFree: false,    // личный режим: скрыть F2P-игры
+  availableOnly: true,// семейный режим: только доступные для запуска
   freeCount: 0,
   freeInfoAvailable: false,
+  family: null,       // счётчики семейной библиотеки
   edited: false,      // пользователь правил список вручную
 };
+
+const URL_HINT_PERSONAL = 'Поддерживаются оба формата: <code>steamcommunity.com/id/username</code> и <code>steamcommunity.com/profiles/76561198000000000</code>';
+const URL_HINT_FAMILY = 'Ссылку на профиль можно не указывать — SteamID берётся из токена. Если указать, она должна относиться к тому же аккаунту.';
 
 /* ---------- утилиты ---------- */
 
@@ -63,6 +85,10 @@ function pluralGames(count) {
 
 function pluralFree(count) {
   return plural(count, 'бесплатная игра', 'бесплатные игры', 'бесплатных игр');
+}
+
+function pluralUnavailable(count) {
+  return plural(count, 'недоступная игра', 'недоступные игры', 'недоступных игр');
 }
 
 function currentListLines() {
@@ -149,6 +175,11 @@ function setLoading(isLoading) {
   els.card.classList.toggle('is-loading', isLoading);
   els.submit.disabled = isLoading;
   els.input.disabled = isLoading;
+  els.tokenInput.disabled = isLoading;
+  els.tokenHelpBtn.disabled = isLoading;
+  els.modeButtons.forEach((button) => {
+    button.disabled = isLoading;
+  });
   els.submit.setAttribute('aria-busy', String(isLoading));
   els.submitLabel.textContent = isLoading ? 'Получаем игры…' : DEFAULT_SUBMIT_LABEL;
   els.result.classList.toggle('is-stale', isLoading && !els.result.hidden);
@@ -182,33 +213,136 @@ async function checkConfig() {
   }
 }
 
+/* ---------- режимы и токен ---------- */
+
+function applyModeUi() {
+  const isFamily = state.mode === 'family';
+
+  els.modeButtons.forEach((button) => {
+    const active = button.dataset.mode === state.mode;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-selected', String(active));
+    button.tabIndex = active ? 0 : -1;
+  });
+
+  els.tokenBlock.hidden = !isFamily;
+  els.urlHint.innerHTML = isFamily ? URL_HINT_FAMILY : URL_HINT_PERSONAL;
+
+  if (!isFamily) clearTokenInput();
+}
+
+function setMode(mode) {
+  if (loading) return;
+
+  const next = mode === 'family' ? 'family' : 'personal';
+  if (state.mode === next) return;
+
+  state.mode = next;
+  applyModeUi();
+  resetResult();
+  updateFilter();
+}
+
+function clearTokenInput() {
+  els.tokenInput.value = '';
+  els.tokenClear.hidden = true;
+}
+
+function syncTokenClearButton() {
+  els.tokenClear.hidden = els.tokenInput.value.length === 0;
+}
+
+function openTokenDialog() {
+  if (typeof els.tokenDialog.showModal === 'function') {
+    els.tokenDialog.showModal();
+  } else {
+    els.tokenDialog.setAttribute('open', '');
+  }
+}
+
+function closeTokenDialog() {
+  if (typeof els.tokenDialog.close === 'function' && els.tokenDialog.open) {
+    els.tokenDialog.close();
+  } else {
+    els.tokenDialog.removeAttribute('open');
+  }
+}
+
+function resetResult() {
+  state.games = [];
+  state.family = null;
+  state.freeCount = 0;
+  state.freeInfoAvailable = false;
+  state.hideFree = false;
+  state.availableOnly = true;
+  state.edited = false;
+
+  els.result.hidden = true;
+  els.familyStats.hidden = true;
+  els.gamesText.value = '';
+  clearAlert();
+  updateCount();
+}
+
 /* ---------- получение списка ---------- */
 
 /**
- * Пересобирает текстовое поле из данных Steam с учётом фильтра.
+ * Пересобирает текстовое поле из данных Steam с учётом активного фильтра.
  * Ручные правки при переключении фильтра сбрасываются — об этом сообщает тост.
  */
 function renderGamesText() {
   const games = state.games;
-  const visible = state.hideFree
-    ? games.filter((game) => game.isFree !== true)
-    : games;
+  const visible = games.filter((game) => {
+    if (state.mode === 'family') {
+      return state.availableOnly ? game.playable !== false : true;
+    }
+    return state.hideFree ? game.isFree !== true : true;
+  });
 
   els.gamesText.value = visible.map((game) => game.name).join('\n');
   els.gamesText.scrollTop = 0;
-  els.gamesText.placeholder = visible.length === 0 && games.length > 0
-    ? 'Все игры в библиотеке бесплатные и скрыты переключателем'
-    : '';
+
+  if (visible.length === 0 && games.length > 0) {
+    els.gamesText.placeholder = state.mode === 'family'
+      ? 'Все игры семейной библиотеки сейчас недоступны для запуска — выключите «Только доступные для запуска»'
+      : 'Все игры в библиотеке бесплатные и скрыты переключателем';
+  } else {
+    els.gamesText.placeholder = '';
+  }
 
   updateCount();
 }
 
 /**
- * Обновляет подпись и доступность переключателя «Скрыть бесплатные игры».
+ * Подписи и доступность переключателей для текущего режима.
  */
 function updateFilter() {
+  if (state.mode === 'family') {
+    const unavailable = state.games.filter((game) => game.playable === false).length;
+
+    els.hideFreeLabel.hidden = true;
+    els.hideFreeToggle.disabled = true;
+    els.availableOnlyLabel.hidden = false;
+    els.availableOnlyToggle.disabled = unavailable === 0;
+    els.availableOnlyToggle.checked = unavailable > 0 && state.availableOnly;
+
+    if (unavailable === 0) {
+      els.filterNote.textContent = 'Все игры доступны для запуска';
+      els.availableOnlyLabel.title = '';
+    } else if (state.availableOnly) {
+      els.filterNote.innerHTML = `Скрыто <strong>${unavailable}</strong> ${pluralUnavailable(unavailable)}`;
+      els.availableOnlyLabel.title = 'В семейной библиотеке есть игры, которые сейчас нельзя запустить';
+    } else {
+      els.filterNote.innerHTML = `Показаны все игры · <strong>${unavailable}</strong> ${pluralUnavailable(unavailable)}`;
+      els.availableOnlyLabel.title = 'Показать игры, которые сейчас недоступны для запуска';
+    }
+    return;
+  }
+
   const canFilter = state.freeInfoAvailable && state.freeCount > 0;
 
+  els.hideFreeLabel.hidden = false;
+  els.availableOnlyLabel.hidden = true;
   els.hideFreeToggle.disabled = !canFilter;
   els.hideFreeToggle.checked = canFilter && state.hideFree;
 
@@ -227,15 +361,15 @@ function updateFilter() {
   }
 }
 
-function renderResult(data) {
-  currentProfile = data.profile;
+function applyProfile(profile) {
+  currentProfile = profile;
 
-  const name = data.profile?.personaName || (data.profile?.vanity ? data.profile.vanity : 'Steam-профиль');
+  const name = profile?.personaName || (profile?.vanity ? profile.vanity : 'Steam-профиль');
   els.profileName.textContent = name;
-  els.profileId.textContent = data.profile?.steamId ? `SteamID ${data.profile.steamId}` : '';
+  els.profileId.textContent = profile?.steamId ? `SteamID ${profile.steamId}` : '';
 
-  if (data.profile?.avatar) {
-    els.avatar.src = data.profile.avatar;
+  if (profile?.avatar) {
+    els.avatar.src = profile.avatar;
     els.avatar.hidden = false;
     els.avatarFallback.hidden = true;
   } else {
@@ -244,7 +378,12 @@ function renderResult(data) {
     els.avatarFallback.hidden = false;
   }
 
-  els.profileLink.href = data.profile?.profileUrl || `https://steamcommunity.com/profiles/${data.profile?.steamId ?? ''}`;
+  els.profileLink.href = profile?.profileUrl || `https://steamcommunity.com/profiles/${profile?.steamId ?? ''}`;
+}
+
+function renderResult(data) {
+  state.mode = 'personal';
+  applyProfile(data.profile);
 
   // Данные об играх вместе с признаком «бесплатная».
   const games = Array.isArray(data.games) && data.games.length
@@ -252,22 +391,91 @@ function renderResult(data) {
       .map((game) => ({
         name: typeof game?.name === 'string' ? game.name : '',
         isFree: typeof game?.isFree === 'boolean' ? game.isFree : null,
+        playable: true,
+        ownedByMe: true,
       }))
       .filter((game) => game.name)
-    : (data.names ?? []).map((gameName) => ({ name: gameName, isFree: null }));
+    : (data.names ?? []).map((gameName) => ({
+      name: gameName,
+      isFree: null,
+      playable: true,
+      ownedByMe: true,
+    }));
 
   state.games = games;
   state.hideFree = false;
+  state.availableOnly = true;
   state.edited = false;
+  state.family = null;
   state.freeCount = Number.isFinite(data.freeCount)
     ? data.freeCount
     : games.filter((game) => game.isFree === true).length;
   state.freeInfoAvailable = data.freeInfoAvailable !== false
     && games.some((game) => typeof game.isFree === 'boolean');
 
+  els.familyStats.hidden = true;
   els.result.hidden = false;
   updateFilter();
   renderGamesText();
+}
+
+function renderFamilyResult(data) {
+  state.mode = 'family';
+  applyProfile(data.profile);
+
+  const games = Array.isArray(data.games)
+    ? data.games
+      .map((game) => ({
+        name: typeof game?.name === 'string' ? game.name : '',
+        isFree: null,
+        playable: game?.playable !== false,
+        ownedByMe: game?.ownedByMe === true,
+      }))
+      .filter((game) => game.name)
+    : [];
+
+  state.games = games;
+  state.hideFree = false;
+  state.availableOnly = true;
+  state.edited = false;
+  state.freeCount = 0;
+  state.freeInfoAvailable = false;
+
+  const total = Number.isFinite(data.total) ? data.total : games.length;
+  const personal = Number.isFinite(data.personalCount)
+    ? data.personalCount
+    : games.filter((game) => game.ownedByMe).length;
+  const familyShared = Number.isFinite(data.familyCount) ? data.familyCount : total - personal;
+  const unavailable = Number.isFinite(data.unavailableCount)
+    ? data.unavailableCount
+    : games.filter((game) => !game.playable).length;
+
+  state.family = {
+    total,
+    personal,
+    family: familyShared,
+    unavailable,
+    groupName: data.family?.name ?? null,
+    memberCount: Number.isFinite(data.family?.memberCount) ? data.family.memberCount : null,
+  };
+
+  els.statTotal.textContent = String(total);
+  els.statPersonal.textContent = String(personal);
+  els.statFamily.textContent = String(familyShared);
+  els.statUnavailable.textContent = String(unavailable);
+  els.familyStats.hidden = false;
+
+  els.result.hidden = false;
+  updateFilter();
+  renderGamesText();
+}
+
+async function parseResponse(response) {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
 }
 
 async function fetchGames(profileUrl) {
@@ -277,17 +485,13 @@ async function fetchGames(profileUrl) {
     body: JSON.stringify({ profileUrl }),
   });
 
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch {
-    payload = null;
-  }
+  const payload = await parseResponse(response);
 
   if (!response.ok) {
     const error = payload?.error ?? {};
     return {
       ok: false,
+      code: error.code ?? null,
       variant: error.code === 'PROFILE_PRIVATE' ? 'warning' : 'error',
       title: error.message || `Локальный сервер ответил ошибкой ${response.status}.`,
       hint: error.hint || '',
@@ -297,13 +501,44 @@ async function fetchGames(profileUrl) {
   return { ok: true, data: payload };
 }
 
+async function fetchFamilyGames(profileUrl, webapiToken) {
+  const body = { webapiToken };
+  if (profileUrl) body.profileUrl = profileUrl;
+
+  const response = await fetch('/api/family-games', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  const payload = await parseResponse(response);
+
+  if (!response.ok) {
+    const error = payload?.error ?? {};
+    const softCodes = ['TOKEN_EXPIRED', 'TOKEN_INVALID', 'TOKEN_MALFORMED', 'NO_FAMILY_GROUP', 'EMPTY_FAMILY_LIBRARY'];
+    return {
+      ok: false,
+      code: error.code ?? null,
+      variant: softCodes.includes(error.code) ? 'warning' : 'error',
+      title: error.message || `Локальный сервер ответил ошибкой ${response.status}.`,
+      hint: error.hint || '',
+    };
+  }
+
+  return { ok: true, data: payload };
+}
+
+const TOKEN_ERROR_CODES = ['TOKEN_EXPIRED', 'TOKEN_INVALID', 'TOKEN_MALFORMED'];
+
 async function handleSubmit(event) {
   event.preventDefault();
   if (loading) return;
 
+  const isFamily = state.mode === 'family';
   const profileUrl = els.input.value.trim();
+  const token = els.tokenInput.value.trim();
 
-  if (!profileUrl) {
+  if (!isFamily && !profileUrl) {
     showAlert({
       variant: 'error',
       title: 'Вставьте ссылку на Steam-профиль.',
@@ -313,20 +548,44 @@ async function handleSubmit(event) {
     return;
   }
 
+  if (isFamily && !token) {
+    showAlert({
+      variant: 'error',
+      title: 'Вставьте webapi_token из сессии Steam.',
+      hint: 'Нажмите «Где получить токен?» рядом с полем — там пошаговая инструкция. Пароль и cookies не нужны.',
+    });
+    els.tokenInput.focus();
+    return;
+  }
+
   clearAlert();
   setLoading(true);
 
   try {
-    const result = await fetchGames(profileUrl);
+    const result = isFamily
+      ? await fetchFamilyGames(profileUrl, token)
+      : await fetchGames(profileUrl);
 
     if (!result.ok) {
+      if (isFamily && TOKEN_ERROR_CODES.includes(result.code)) {
+        // Просроченный или неверный токен не держим в поле.
+        clearTokenInput();
+        els.tokenInput.focus();
+      }
       showAlert({ variant: result.variant, title: result.title, hint: result.hint });
       return;
     }
 
-    renderResult(result.data);
+    if (isFamily) {
+      renderFamilyResult(result.data);
+      // Токен больше не нужен: он был использован только для этого запроса.
+      clearTokenInput();
+    } else {
+      renderResult(result.data);
+    }
 
-    showToast(`Готово: ${currentListLines().length} ${pluralGames(currentListLines().length)}`);
+    const count = currentListLines().length;
+    showToast(`Готово: ${count} ${pluralGames(count)}`);
   } catch {
     showAlert({
       variant: 'error',
@@ -439,6 +698,46 @@ els.gamesText.addEventListener('input', () => {
   updateCount();
 });
 
+els.modeButtons.forEach((button) => {
+  button.addEventListener('click', () => setMode(button.dataset.mode));
+});
+
+els.availableOnlyToggle.addEventListener('change', () => {
+  const wasEdited = state.edited;
+
+  state.availableOnly = els.availableOnlyToggle.checked;
+  state.edited = false;
+
+  updateFilter();
+  renderGamesText();
+
+  if (wasEdited) {
+    showToast('Список пересобран из данных Steam');
+  }
+});
+
+els.tokenInput.addEventListener('input', syncTokenClearButton);
+
+els.tokenClear.addEventListener('click', () => {
+  clearTokenInput();
+  els.tokenInput.focus();
+});
+
+els.tokenHelpBtn.addEventListener('click', openTokenDialog);
+els.tokenDialogClose.addEventListener('click', closeTokenDialog);
+els.tokenDialogOk.addEventListener('click', closeTokenDialog);
+
+els.tokenDialog.addEventListener('click', (event) => {
+  if (event.target === els.tokenDialog) closeTokenDialog();
+});
+
+els.tokenDialog.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeTokenDialog();
+  }
+});
+
 els.hideFreeToggle.addEventListener('change', () => {
   const wasEdited = state.edited;
 
@@ -459,13 +758,18 @@ els.avatar.addEventListener('error', () => {
   els.avatarFallback.hidden = false;
 });
 
-// Ctrl/Cmd + Enter — быстро получить игры.
-els.input.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-    event.preventDefault();
-    els.form.requestSubmit();
-  }
-});
+// Ctrl/Cmd + Enter — быстро получить игры (из любого поля формы).
+for (const field of [els.input, els.tokenInput]) {
+  field.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      els.form.requestSubmit();
+    }
+  });
+}
 
+applyModeUi();
+updateFilter();
 updateCount();
+syncTokenClearButton();
 checkConfig();

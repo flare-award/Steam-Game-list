@@ -1130,6 +1130,355 @@ h1 .accent {
   100% { transform: translateX(320%); }
 }
 
+/* ---------- режимы получения ---------- */
+
+.mode-switch {
+  display: inline-flex;
+  gap: 4px;
+  margin-bottom: 20px;
+  padding: 4px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: rgba(8, 10, 14, 0.55);
+}
+
+.mode-option {
+  padding: 9px 16px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13.2px;
+  font-weight: 550;
+  letter-spacing: 0.005em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.2s var(--ease), background 0.2s var(--ease), border-color 0.2s var(--ease);
+}
+
+.mode-option:hover:not(.is-active) {
+  color: var(--text-soft);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.mode-option.is-active {
+  color: #dff2ff;
+  background: linear-gradient(180deg, rgba(89, 182, 245, 0.24), rgba(89, 182, 245, 0.12));
+  border-color: rgba(89, 182, 245, 0.38);
+  box-shadow: 0 6px 18px -14px rgba(89, 182, 245, 0.9);
+}
+
+.mode-option:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.mode-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- токен семейного режима ---------- */
+
+.token-block {
+  margin-top: 18px;
+  padding: 15px 16px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(89, 182, 245, 0.2);
+  background: linear-gradient(180deg, rgba(89, 182, 245, 0.07), rgba(89, 182, 245, 0.015));
+  animation: rise 0.35s var(--ease) both;
+}
+
+.token-block[hidden] {
+  display: none;
+}
+
+.token-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.token-label {
+  margin-bottom: 0;
+}
+
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid rgba(89, 182, 245, 0.3);
+  border-radius: 999px;
+  background: rgba(89, 182, 245, 0.1);
+  color: #a9dcfb;
+  font-size: 12.2px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 0.2s var(--ease), border-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+
+.link-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.link-btn:hover {
+  background: rgba(89, 182, 245, 0.18);
+  border-color: rgba(89, 182, 245, 0.5);
+  color: #dff2ff;
+}
+
+.link-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.token-wrap #webapi-token {
+  padding-right: 44px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.01em;
+}
+
+.token-wrap .input-icon {
+  color: #77a8c9;
+}
+
+.token-clear {
+  position: absolute;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted-dim);
+  cursor: pointer;
+  transition: color 0.2s var(--ease), background 0.2s var(--ease);
+}
+
+.token-clear:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.token-clear[hidden] {
+  display: none;
+}
+
+.token-block .field-hint {
+  margin-top: 10px;
+}
+
+/* ---------- статистика семейной библиотеки ---------- */
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.stats[hidden] {
+  display: none;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 11px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.stat-value {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: #e8f4ff;
+}
+
+.stat-label {
+  font-size: 11.6px;
+  color: var(--muted-dim);
+  letter-spacing: 0.01em;
+}
+
+.stat-muted .stat-value {
+  color: #e9c48c;
+}
+
+/* ---------- контейнер переключателей ---------- */
+
+.filter-switches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  min-width: 0;
+}
+
+.switch[hidden] {
+  display: none;
+}
+
+/* ---------- диалог с инструкцией ---------- */
+
+.token-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(86vh, 720px);
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015)), #0f131a;
+  color: var(--text);
+  box-shadow: 0 40px 90px -40px rgba(0, 0, 0, 0.95);
+  overflow: auto;
+}
+
+.token-dialog::backdrop {
+  background: rgba(4, 6, 10, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.token-dialog[open] {
+  animation: rise 0.3s var(--ease) both;
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 22px 0;
+}
+
+.dialog-title {
+  margin: 0;
+  font-size: 17.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.dialog-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.2s var(--ease), background 0.2s var(--ease);
+}
+
+.dialog-close:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.dialog-steps {
+  margin: 16px 0 0;
+  padding: 0 22px 0 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13.6px;
+  line-height: 1.65;
+  color: var(--text-soft);
+}
+
+.dialog-steps li::marker {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.dialog-steps a {
+  color: #9ed7fb;
+  text-decoration: underline;
+  text-decoration-color: rgba(158, 215, 251, 0.4);
+  text-underline-offset: 2px;
+  word-break: break-word;
+}
+
+.dialog-steps a:hover {
+  text-decoration-color: currentColor;
+}
+
+.dialog-steps code,
+.dialog-note code {
+  white-space: normal;
+  word-break: break-word;
+}
+
+.dialog-note {
+  margin: 16px 22px 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(242, 189, 104, 0.22);
+  background: rgba(242, 189, 104, 0.07);
+  font-size: 12.4px;
+  line-height: 1.65;
+  color: #e3c795;
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  padding: 18px 22px 22px;
+}
+
+.dialog-actions .btn {
+  height: 44px;
+  font-size: 13.4px;
+}
+
+.dialog-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+@media (max-width: 720px) {
+  .mode-switch {
+    display: flex;
+    width: 100%;
+  }
+
+  .mode-option {
+    flex: 1;
+    padding: 10px 8px;
+    font-size: 12.6px;
+    white-space: normal;
+  }
+
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dialog-actions {
+    flex-direction: column-reverse;
+  }
+
+  .dialog-actions .btn {
+    width: 100%;
+  }
+}
+
 /* ---------- адаптивность ---------- */
 
 @media (max-width: 860px) {
