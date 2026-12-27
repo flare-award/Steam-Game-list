@@ -1,0 +1,22 @@
+# Зависимости
+node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Секреты: настоящий ключ Steam хранится только локально
+.env
+.env.local
+.env.*.local
+*.key
+
+# Служебные файлы ОС и редакторов
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Временные файлы
+*.log
+tmp/
