@@ -86,6 +86,29 @@ test('список очищается от дублей и сортируетс�
   ]);
 });
 
+test('признак бесплатной игры проставляется по списку с лицензиями', () => {
+  const paid = new Set([620, 3241660]);
+  const games = normalizeGames(
+    [
+      { appid: 730, name: 'Counter-Strike 2' },
+      { appid: 620, name: 'Portal 2' },
+      { appid: 3241660, name: 'R.E.P.O.' },
+    ],
+    { resolveIsFree: (appid) => !paid.has(appid) },
+  );
+
+  assert.deepEqual(games.map((game) => [game.name, game.isFree]), [
+    ['Counter-Strike 2', true],
+    ['Portal 2', false],
+    ['R.E.P.O.', false],
+  ]);
+});
+
+test('без классификатора признак бесплатной игры остаётся неизвестным', () => {
+  const games = normalizeGames([{ appid: 730, name: 'Counter-Strike 2' }]);
+  assert.equal(games[0].isFree, null);
+});
+
 test('названия с цифрами сортируются естественным образом', () => {
   const games = normalizeGames([
     { appid: 1, name: 'Half-Life 10' },

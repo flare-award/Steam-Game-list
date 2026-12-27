@@ -4,7 +4,9 @@ import { after, before, test } from 'node:test';
 
 import { createApp } from '../server/app.js';
 import {
+  EXPECTED_FREE_NAMES,
   EXPECTED_NAMES,
+  EXPECTED_PAID_NAMES,
   PRIVATE_STEAM_ID,
   VALID_KEY,
   startMockSteam,
@@ -71,6 +73,50 @@ test('ссылка /profiles/SteamID: получаем ту же библиот�
 
   assert.equal(status, 200);
   assert.deepEqual(body.names, EXPECTED_NAMES);
+});
+
+test('бесплатные игры помечены, а игры из раздач считаются платными', async () => {
+  const { status, body } = await postGames({
+    profileUrl: 'https://steamcommunity.com/id/gaben/',
+  });
+
+  assert.equal(status, 200);
+  assert.equal(body.freeInfoAvailable, true);
+  assert.equal(body.total, EXPECTED_NAMES.length);
+  assert.equal(body.freeCount, EXPECTED_FREE_NAMES.length);
+  assert.equal(body.paidCount, EXPECTED_PAID_NAMES.length);
+
+  const flags = Object.fromEntries(body.games.map((game) => [game.name, game.isFree]));
+
+  for (const name of EXPECTED_FREE_NAMES) assert.equal(flags[name], true, `${name} — бесплатная`);
+  for (const name of EXPECTED_PAID_NAMES) assert.equal(flags[name], false, `${name} — платная`);
+
+  // R.E.P.O. когда-то раздавали бесплатно, но лицензия есть — значит платная.
+  assert.equal(flags['R.E.P.O.'], false);
+  // Counter-Strike 2 бесплатна всегда — лицензии нет.
+  assert.equal(flags['Counter-Strike 2'], true);
+});
+
+test('если Steam не отдал второй список, библиотека всё равно возвращается', async () => {
+  const flaky = await startMockSteam({ failPaidOnly: true });
+  const savedBase = process.env.STEAM_API_BASE_URL;
+  process.env.STEAM_API_BASE_URL = flaky.url;
+
+  try {
+    const { status, body } = await postGames({
+      profileUrl: 'https://steamcommunity.com/profiles/76561198000000000/',
+    });
+
+    assert.equal(status, 200);
+    assert.equal(body.total, EXPECTED_NAMES.length);
+    assert.deepEqual(body.names, EXPECTED_NAMES);
+    assert.equal(body.freeInfoAvailable, false);
+    // Признак неизвестен — фильтровать бесплатные игры нельзя.
+    assert.equal(body.games.every((game) => game.isFree === null), true);
+  } finally {
+    process.env.STEAM_API_BASE_URL = savedBase;
+    await flaky.close();
+  }
 });
 
 test('закрытый профиль: понятное сообщение о приватности', async () => {

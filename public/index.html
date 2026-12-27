@@ -115,6 +115,15 @@
           </div>
         </header>
 
+        <div class="filter-bar">
+          <label class="switch" id="hide-free-label">
+            <input type="checkbox" id="hide-free-toggle" />
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            <span class="switch-text">Скрыть бесплатные игры</span>
+          </label>
+          <span class="filter-note" id="filter-note" aria-live="polite"></span>
+        </div>
+
         <div class="list-block">
           <div class="list-toolbar">
             <span class="list-title" id="list-title">Список игр</span>
@@ -153,7 +162,8 @@
         <p class="disclaimer">
           Steam отдаёт только те игры, которые открыты в настройках приватности профиля.
           Бесплатные игры, которые вы ни разу не запускали, этим методом не возвращаются —
-          это ограничение самого Steam API.
+          это ограничение самого Steam API. Переключатель «Скрыть бесплатные игры» оставляет
+          только игры с лицензией: купленные и когда-либо полученные бесплатно.
         </p>
       </section>
 
