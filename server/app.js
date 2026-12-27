@@ -88,12 +88,39 @@ export function createApp() {
         ? await resolveVanityUrl(parsed.vanity)
         : parsed.steamId;
 
-      const [library, summary] = await Promise.all([
-        getOwnedGames(steamId),
+      // Первый запрос — вся библиотека, включая бесплатные игры (F2P).
+      // Второй — только игры, на которые у аккаунта есть лицензия.
+      // Разница между ними и есть «именно бесплатные» игры: игра, которую
+      // когда-то раздавали бесплатно, остаётся в обоих списках и считается платной.
+      const settled = (promise) => promise.then(
+        (value) => ({ ok: true, value }),
+        (error) => ({ ok: false, error }),
+      );
+
+      const [libraryResult, paidOnlyResult, summary] = await Promise.all([
+        settled(getOwnedGames(steamId)),
+        settled(getOwnedGames(steamId, { includePlayedFreeGames: false, allowEmpty: true })),
         getPlayerSummary(steamId),
       ]);
 
-      const games = normalizeGames(library.games);
+      if (!libraryResult.ok) throw libraryResult.error;
+      const library = libraryResult.value;
+
+      // Если второй ответ не пришёл, список всё равно показываем — просто без пометок.
+      const paidAppIds = paidOnlyResult.ok
+        ? new Set(
+          paidOnlyResult.value.games
+            .map((game) => Number(game?.appid))
+            .filter((appid) => Number.isFinite(appid) && appid > 0),
+        )
+        : null;
+
+      const games = normalizeGames(library.games, {
+        resolveIsFree: paidAppIds ? (appid) => !paidAppIds.has(appid) : undefined,
+      });
+
+      const freeCount = games.filter((game) => game.isFree === true).length;
+      const paidCount = games.filter((game) => game.isFree === false).length;
 
       if (games.length === 0) {
         throw new SteamApiError(
@@ -114,6 +141,10 @@ export function createApp() {
             : `https://steamcommunity.com/profiles/${steamId}/`),
         },
         total: games.length,
+        freeCount,
+        paidCount,
+        // false — Steam не дал второй список, скрывать бесплатные игры нельзя.
+        freeInfoAvailable: paidAppIds !== null,
         games,
         names: games.map((game) => game.name),
       });

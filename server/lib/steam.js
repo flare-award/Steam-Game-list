@@ -169,14 +169,23 @@ export async function resolveVanityUrl(vanity) {
 
 /**
  * Библиотека игр пользователя.
+ *
+ * `includePlayedFreeGames` напрямую соответствует одноимённому параметру Steam:
+ *   true  — все игры, включая бесплатные (F2P), в которые играли;
+ *   false — только игры, на которые у аккаунта есть лицензия (купленные
+ *           и полученные бесплатно в раздачах — для Steam они «платные»).
+ * Разница между двумя ответами и позволяет отличить «сейчас бесплатную» игру
+ * от игры, которую когда-то раздавали бесплатно.
+ *
  * @param {string} steamId
+ * @param {{includePlayedFreeGames?: boolean, allowEmpty?: boolean}} [options]
  * @returns {Promise<{gameCount: number, games: Array<{appid: number, name?: string}>}>}
  */
-export async function getOwnedGames(steamId) {
+export async function getOwnedGames(steamId, { includePlayedFreeGames = true, allowEmpty = false } = {}) {
   const data = await callSteamApi('/IPlayerService/GetOwnedGames/v1/', {
     steamid: steamId,
     include_appinfo: 'true',
-    include_played_free_games: 'true',
+    include_played_free_games: includePlayedFreeGames ? 'true' : 'false',
   });
 
   const payload = data?.response;
@@ -195,6 +204,12 @@ export async function getOwnedGames(steamId) {
 
   const games = Array.isArray(payload.games) ? payload.games : [];
   const gameCount = Number(payload.game_count);
+
+  // Пустой список допустим для дополнительного запроса (например, если все игры
+  // в библиотеке бесплатные): отсутствие названий проверяет вызывающий код.
+  if (games.length === 0 && allowEmpty) {
+    return { gameCount: 0, games: [] };
+  }
 
   if (games.length === 0) {
     if (Number.isFinite(gameCount) && gameCount === 0) {

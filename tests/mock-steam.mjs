@@ -11,24 +11,35 @@ export const PUBLIC_STEAM_ID = '76561198000000000';
 export const PRIVATE_STEAM_ID = '76561197960287930';
 export const EMPTY_STEAM_ID = '76561198000000001';
 
+/**
+ * F2P-игры (free: true) Steam отдаёт только при include_played_free_games=true:
+ * у аккаунта на них нет лицензии.
+ * Portal 2, R.E.P.O. и White Knuckle лицензию имеют (куплены или получены
+ * в раздаче), поэтому они есть в обоих ответах и считаются платными.
+ */
 const LIBRARY = [
-  { appid: 730, name: 'Counter-Strike 2', playtime_forever: 120 },
-  { appid: 1422450, name: 'Deadlock', playtime_forever: 0 },
-  { appid: 570, name: 'Dota 2', playtime_forever: 60 },
+  { appid: 730, name: 'Counter-Strike 2', playtime_forever: 120, free: true },
+  { appid: 1422450, name: 'Deadlock', playtime_forever: 0, free: true },
+  { appid: 570, name: 'Dota 2', playtime_forever: 60, free: true },
   { appid: 620, name: 'Portal 2', playtime_forever: 300 },
   { appid: 3241660, name: 'R.E.P.O.', playtime_forever: 12 },
   { appid: 1234, name: 'White Knuckle', playtime_forever: 5 },
   // Проверка дедупликации: тот же appid и то же имя в другом регистре.
-  { appid: 730, name: 'Counter-Strike 2' },
-  { appid: 9999, name: 'dota 2' },
+  { appid: 730, name: 'Counter-Strike 2', free: true },
+  { appid: 9999, name: 'dota 2', free: true },
   // Запись без названия не должна попасть в результат.
   { appid: 8888, name: '' },
 ];
 
+const PUBLIC_GAMES = LIBRARY.map(({ appid, name, playtime_forever }) => ({ appid, name, playtime_forever }));
+const PAID_ONLY_GAMES = LIBRARY
+  .filter((game) => game.free !== true)
+  .map(({ appid, name, playtime_forever }) => ({ appid, name, playtime_forever }));
+
 /**
  * @param {{apiKey?: string, failVanity?: boolean}} [options]
  */
-export function startMockSteam({ apiKey = VALID_KEY, failVanity = false, port = 0 } = {}) {
+export function startMockSteam({ apiKey = VALID_KEY, failVanity = false, failPaidOnly = false, port = 0 } = {}) {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
 
@@ -54,8 +65,14 @@ export function startMockSteam({ apiKey = VALID_KEY, failVanity = false, port = 
 
     if (pathname.startsWith('/IPlayerService/GetOwnedGames/')) {
       const steamId = url.searchParams.get('steamid');
+      const withFreeGames = url.searchParams.get('include_played_free_games') === 'true';
+
       if (steamId === PUBLIC_STEAM_ID) {
-        return send(200, { response: { game_count: LIBRARY.length, games: LIBRARY } });
+        if (!withFreeGames) {
+          if (failPaidOnly) return send(500, { error: 'steam is unavailable' });
+          return send(200, { response: { game_count: PAID_ONLY_GAMES.length, games: PAID_ONLY_GAMES } });
+        }
+        return send(200, { response: { game_count: PUBLIC_GAMES.length, games: PUBLIC_GAMES } });
       }
       if (steamId === EMPTY_STEAM_ID) {
         return send(200, { response: { game_count: 0 } });
@@ -102,3 +119,9 @@ export const EXPECTED_NAMES = [
   'R.E.P.O.',
   'White Knuckle',
 ];
+
+/** Игры, на которые у аккаунта нет лицензии — «именно бесплатные». */
+export const EXPECTED_FREE_NAMES = ['Counter-Strike 2', 'Deadlock', 'Dota 2'];
+
+/** Игры с лицензией: купленные и полученные в раздачах. */
+export const EXPECTED_PAID_NAMES = ['Portal 2', 'R.E.P.O.', 'White Knuckle'];

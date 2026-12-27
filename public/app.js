@@ -19,6 +19,9 @@ const els = {
   count: document.getElementById('game-count'),
   countLabel: document.getElementById('game-count-label'),
   gamesText: document.getElementById('games-text'),
+  hideFreeToggle: document.getElementById('hide-free-toggle'),
+  hideFreeLabel: document.getElementById('hide-free-label'),
+  filterNote: document.getElementById('filter-note'),
   copyBtn: document.getElementById('copy-btn'),
   downloadBtn: document.getElementById('download-btn'),
   toast: document.getElementById('toast'),
@@ -34,15 +37,32 @@ let toastTimer = null;
 let copyTimer = null;
 let currentProfile = null;
 
+// Данные последнего ответа сервера и состояние фильтра бесплатных игр.
+const state = {
+  games: [],          // [{ name, isFree: true | false | null }]
+  hideFree: false,
+  freeCount: 0,
+  freeInfoAvailable: false,
+  edited: false,      // пользователь правил список вручную
+};
+
 /* ---------- утилиты ---------- */
 
-function pluralGames(count) {
+function plural(count, one, few, many) {
   const abs = Math.abs(count) % 100;
   const last = abs % 10;
-  if (abs > 10 && abs < 20) return 'игр';
-  if (last === 1) return 'игра';
-  if (last >= 2 && last <= 4) return 'игры';
-  return 'игр';
+  if (abs > 10 && abs < 20) return many;
+  if (last === 1) return one;
+  if (last >= 2 && last <= 4) return few;
+  return many;
+}
+
+function pluralGames(count) {
+  return plural(count, 'игра', 'игры', 'игр');
+}
+
+function pluralFree(count) {
+  return plural(count, 'бесплатная игра', 'бесплатные игры', 'бесплатных игр');
 }
 
 function currentListLines() {
@@ -164,6 +184,49 @@ async function checkConfig() {
 
 /* ---------- получение списка ---------- */
 
+/**
+ * Пересобирает текстовое поле из данных Steam с учётом фильтра.
+ * Ручные правки при переключении фильтра сбрасываются — об этом сообщает тост.
+ */
+function renderGamesText() {
+  const games = state.games;
+  const visible = state.hideFree
+    ? games.filter((game) => game.isFree !== true)
+    : games;
+
+  els.gamesText.value = visible.map((game) => game.name).join('\n');
+  els.gamesText.scrollTop = 0;
+  els.gamesText.placeholder = visible.length === 0 && games.length > 0
+    ? 'Все игры в библиотеке бесплатные и скрыты переключателем'
+    : '';
+
+  updateCount();
+}
+
+/**
+ * Обновляет подпись и доступность переключателя «Скрыть бесплатные игры».
+ */
+function updateFilter() {
+  const canFilter = state.freeInfoAvailable && state.freeCount > 0;
+
+  els.hideFreeToggle.disabled = !canFilter;
+  els.hideFreeToggle.checked = canFilter && state.hideFree;
+
+  if (!state.freeInfoAvailable) {
+    els.filterNote.textContent = 'Steam не отдал данные о бесплатных играх';
+    els.hideFreeLabel.title = 'Не удалось определить, какие игры бесплатные: Steam вернул неполный ответ.';
+  } else if (state.freeCount === 0) {
+    els.filterNote.textContent = 'Бесплатных игр в библиотеке нет';
+    els.hideFreeLabel.title = '';
+  } else if (state.hideFree) {
+    els.filterNote.innerHTML = `Скрыто <strong>${state.freeCount}</strong> ${pluralFree(state.freeCount)}`;
+    els.hideFreeLabel.title = 'В списке остались только игры с лицензией';
+  } else {
+    els.filterNote.innerHTML = `<strong>${state.freeCount}</strong> ${pluralFree(state.freeCount)} в списке`;
+    els.hideFreeLabel.title = 'Игры без лицензии: их можно купить и играть бесплатно (F2P)';
+  }
+}
+
 function renderResult(data) {
   currentProfile = data.profile;
 
@@ -183,14 +246,28 @@ function renderResult(data) {
 
   els.profileLink.href = data.profile?.profileUrl || `https://steamcommunity.com/profiles/${data.profile?.steamId ?? ''}`;
 
-  const names = Array.isArray(data.names) && data.names.length
-    ? data.names
-    : (data.games ?? []).map((game) => game.name).filter(Boolean);
+  // Данные об играх вместе с признаком «бесплатная».
+  const games = Array.isArray(data.games) && data.games.length
+    ? data.games
+      .map((game) => ({
+        name: typeof game?.name === 'string' ? game.name : '',
+        isFree: typeof game?.isFree === 'boolean' ? game.isFree : null,
+      }))
+      .filter((game) => game.name)
+    : (data.names ?? []).map((gameName) => ({ name: gameName, isFree: null }));
 
-  els.gamesText.value = names.join('\n');
-  els.gamesText.scrollTop = 0;
+  state.games = games;
+  state.hideFree = false;
+  state.edited = false;
+  state.freeCount = Number.isFinite(data.freeCount)
+    ? data.freeCount
+    : games.filter((game) => game.isFree === true).length;
+  state.freeInfoAvailable = data.freeInfoAvailable !== false
+    && games.some((game) => typeof game.isFree === 'boolean');
+
   els.result.hidden = false;
-  updateCount();
+  updateFilter();
+  renderGamesText();
 }
 
 async function fetchGames(profileUrl) {
@@ -357,7 +434,24 @@ function downloadList() {
 els.form.addEventListener('submit', handleSubmit);
 els.copyBtn.addEventListener('click', copyList);
 els.downloadBtn.addEventListener('click', downloadList);
-els.gamesText.addEventListener('input', updateCount);
+els.gamesText.addEventListener('input', () => {
+  state.edited = true;
+  updateCount();
+});
+
+els.hideFreeToggle.addEventListener('change', () => {
+  const wasEdited = state.edited;
+
+  state.hideFree = els.hideFreeToggle.checked;
+  state.edited = false;
+
+  updateFilter();
+  renderGamesText();
+
+  if (wasEdited) {
+    showToast('Список пересобран из данных Steam');
+  }
+});
 
 // Если аватар не загрузился — показываем нейтральную заглушку.
 els.avatar.addEventListener('error', () => {
