@@ -6,6 +6,14 @@ import express from 'express';
 import { ProfileUrlError, parseSteamProfileUrl } from './lib/parse-profile-url.js';
 import { normalizeGames } from './lib/normalize-games.js';
 import {
+  FamilyError,
+  buildFamilyGames,
+  decodeWebapiToken,
+  getFamilyGroup,
+  getSharedLibraryApps,
+  normalizeWebapiToken,
+} from './lib/family.js';
+import {
   SteamApiError,
   getOwnedGames,
   getPlayerSummary,
@@ -40,7 +48,7 @@ function sendError(res, error) {
     });
   }
 
-  if (error instanceof SteamApiError) {
+  if (error instanceof SteamApiError || error instanceof FamilyError) {
     return res.status(error.status).json({
       error: { code: error.code, message: error.message, hint: error.hint },
     });
@@ -153,12 +161,101 @@ export function createApp() {
     }
   });
 
+
+  /**
+   * Семейная библиотека через IFamilyGroupsService/GetSharedLibraryApps/v1.
+   * Токен принимается только в теле POST, используется в памяти и нигде не
+   * сохраняется; в ответ и логи он не попадает.
+   */
+  app.post('/api/family-games', async (req, res) => {
+    try {
+      const token = normalizeWebapiToken(req.body?.webapiToken ?? req.body?.token);
+
+      if (!token) {
+        throw new FamilyError('TOKEN_REQUIRED', 'Вставьте webapi_token из сессии Steam.', {
+          status: 400,
+          hint: 'Нажмите «Где получить токен?» рядом с полем — там пошаговая инструкция. Пароль, логин и cookies не нужны.',
+        });
+      }
+
+      const tokenInfo = decodeWebapiToken(token);
+
+      if (tokenInfo.expiresAt !== null && tokenInfo.expiresAt <= Date.now()) {
+        throw new FamilyError('TOKEN_EXPIRED', 'Срок действия webapi_token истёк.', {
+          status: 401,
+          hint: 'Токен живёт около 24 часов. Получите новый (кнопка «Где получить токен?») и вставьте его в поле.',
+        });
+      }
+
+      // В семейном режиме ссылка на профиль необязательна: SteamID берётся из токена.
+      let requestedSteamId = null;
+      const rawProfileUrl = req.body?.profileUrl ?? req.body?.url;
+
+      if (typeof rawProfileUrl === 'string' && rawProfileUrl.trim()) {
+        const parsed = parseSteamProfileUrl(rawProfileUrl);
+        requestedSteamId = parsed.kind === 'vanity'
+          ? await resolveVanityUrl(parsed.vanity)
+          : parsed.steamId;
+
+        if (requestedSteamId !== tokenInfo.steamId) {
+          throw new FamilyError('PROFILE_TOKEN_MISMATCH', 'Ссылка на профиль и токен относятся к разным аккаунтам.', {
+            status: 400,
+            hint: 'Оставьте поле ссылки пустым — SteamID будет взят из токена. Или укажите профиль владельца токена.',
+          });
+        }
+      }
+
+      // Сначала группа (нужен family_groupid), параллельно — данные профиля.
+      const [group, summary] = await Promise.all([
+        getFamilyGroup(token),
+        getPlayerSummary(tokenInfo.steamId),
+      ]);
+
+      const apps = await getSharedLibraryApps(token, group.groupId);
+      const built = buildFamilyGames(apps, tokenInfo.steamId);
+
+      if (built.games.length === 0) {
+        throw new FamilyError('EMPTY_FAMILY_LIBRARY', 'Steam вернул пустую семейную библиотеку.', {
+          status: 404,
+          hint: 'Проверьте, что в группе Steam Families включён общий доступ к библиотеке и в ней есть игры.',
+        });
+      }
+
+      res.json({
+        mode: 'family',
+        profile: {
+          steamId: tokenInfo.steamId,
+          vanity: null,
+          personaName: summary?.personaName || null,
+          avatar: summary?.avatar || null,
+          profileUrl: summary?.profileUrl || `https://steamcommunity.com/profiles/${tokenInfo.steamId}/`,
+        },
+        family: {
+          groupId: group.groupId,
+          name: group.name,
+          memberCount: group.members.length,
+        },
+        tokenExpiresAt: tokenInfo.expiresAt,
+        total: built.games.length,
+        personalCount: built.personalCount,
+        familyCount: built.familyCount,
+        playableCount: built.playableCount,
+        unavailableCount: built.unavailableCount,
+        withoutName: built.withoutName,
+        games: built.games,
+        names: built.games.map((game) => game.name),
+      });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
   app.use('/api', (_req, res) => {
     res.status(404).json({
       error: {
         code: 'NOT_FOUND',
         message: 'Такого метода API нет.',
-        hint: 'Единственный рабочий метод получения списка — POST /api/games.',
+        hint: 'Доступные методы: POST /api/games (личная библиотека) и POST /api/family-games (Steam Families).',
       },
     });
   });

@@ -51,6 +51,23 @@
       </section>
 
       <section class="card search-card" id="search-card">
+        <div class="mode-switch" role="tablist" aria-label="Что получать">
+          <button
+            type="button"
+            class="mode-option is-active"
+            data-mode="personal"
+            role="tab"
+            aria-selected="true"
+          >Личная библиотека</button>
+          <button
+            type="button"
+            class="mode-option"
+            data-mode="family"
+            role="tab"
+            aria-selected="false"
+          >Вся семейная библиотека</button>
+        </div>
+
         <form id="search-form" novalidate>
           <label class="label" for="profile-url">Ссылка на Steam-профиль</label>
 
@@ -80,6 +97,47 @@
                 <path d="M5 12h13" /><path d="m12 5 7 7-7 7" />
               </svg>
             </button>
+          </div>
+
+          <div class="token-block" id="token-block" hidden>
+            <div class="token-head">
+              <label class="label token-label" for="webapi-token">webapi_token из сессии Steam</label>
+              <button type="button" class="link-btn" id="token-help-btn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M9.6 9.3a2.5 2.5 0 0 1 4.9.6c0 1.6-2.5 2.1-2.5 3.6" />
+                  <circle cx="12" cy="17" r=".6" fill="currentColor" stroke="none" />
+                </svg>
+                Где получить токен?
+              </button>
+            </div>
+
+            <div class="input-wrap token-wrap">
+              <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="8" cy="15" r="3.4" />
+                <path d="m10.5 12.5 7-7" /><path d="m15.5 7.5 2.2 2.2" /><path d="m17.6 5.4 2.2 2.2" />
+              </svg>
+              <input
+                id="webapi-token"
+                name="webapiToken"
+                type="password"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                placeholder="eyJ0eXAiOiJKV1Qi…"
+                aria-describedby="token-hint"
+              />
+              <button type="button" class="token-clear" id="token-clear-btn" hidden aria-label="Очистить токен">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <path d="m6 6 12 12M18 6 6 18" />
+                </svg>
+              </button>
+            </div>
+
+            <p class="field-hint" id="token-hint">
+              Токен уходит только на этот локальный сервер, нигде не сохраняется и действует около суток.
+              Пароль, логин и cookies не нужны. Ссылку на профиль можно не указывать — SteamID берётся из токена.
+            </p>
           </div>
 
           <p class="field-hint" id="url-hint">
@@ -115,12 +173,39 @@
           </div>
         </header>
 
+        <div class="stats" id="family-stats" hidden>
+          <div class="stat">
+            <span class="stat-value" id="stat-total">0</span>
+            <span class="stat-label" id="stat-total-label">всего уникальных</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value" id="stat-personal">0</span>
+            <span class="stat-label" id="stat-personal-label">личных игр</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value" id="stat-family">0</span>
+            <span class="stat-label" id="stat-family-label">из семьи</span>
+          </div>
+          <div class="stat stat-muted">
+            <span class="stat-value" id="stat-unavailable">0</span>
+            <span class="stat-label" id="stat-unavailable-label">недоступно</span>
+          </div>
+        </div>
+
         <div class="filter-bar">
-          <label class="switch" id="hide-free-label">
-            <input type="checkbox" id="hide-free-toggle" />
-            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-            <span class="switch-text">Скрыть бесплатные игры</span>
-          </label>
+          <div class="filter-switches">
+            <label class="switch" id="hide-free-label">
+              <input type="checkbox" id="hide-free-toggle" />
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+              <span class="switch-text">Скрыть бесплатные игры</span>
+            </label>
+
+            <label class="switch" id="available-only-label" hidden>
+              <input type="checkbox" id="available-only-toggle" checked />
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+              <span class="switch-text">Только доступные для запуска</span>
+            </label>
+          </div>
           <span class="filter-note" id="filter-note" aria-live="polite"></span>
         </div>
 
@@ -164,6 +249,8 @@
           Бесплатные игры, которые вы ни разу не запускали, этим методом не возвращаются —
           это ограничение самого Steam API. Переключатель «Скрыть бесплатные игры» оставляет
           только игры с лицензией: купленные и когда-либо полученные бесплатно.
+          Семейная библиотека приходит из недокументированного метода Steam и может быть неполной:
+          игры, недоступные для запуска, показываются отдельно.
         </p>
       </section>
 
@@ -213,6 +300,48 @@
       <a href="https://steamcommunity.com/dev/apikey" target="_blank" rel="noreferrer noopener">Получить Steam API Key</a>
     </footer>
   </div>
+
+  <dialog class="token-dialog" id="token-dialog" aria-labelledby="token-dialog-title">
+    <div class="dialog-head">
+      <h2 class="dialog-title" id="token-dialog-title">Где получить webapi_token</h2>
+      <button type="button" class="dialog-close" id="token-dialog-close" aria-label="Закрыть">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18" />
+        </svg>
+      </button>
+    </div>
+
+    <ol class="dialog-steps">
+      <li>
+        Войдите в свой аккаунт на
+        <a href="https://store.steampowered.com/" target="_blank" rel="noreferrer noopener">store.steampowered.com</a>
+        в этом браузере. Пароль вводится только на сайте Steam — приложению он не нужен.
+      </li>
+      <li>
+        Откройте
+        <a href="https://store.steampowered.com/pointssummary/ajaxgetasyncconfig" target="_blank" rel="noreferrer noopener">store.steampowered.com/pointssummary/ajaxgetasyncconfig</a>
+        и скопируйте значение <code>webapi_token</code> — длинную строку, которая начинается с <code>eyJ</code>.
+      </li>
+      <li>
+        Если страница не показывает JSON: откройте
+        <a href="https://store.steampowered.com/account/familymanagement" target="_blank" rel="noreferrer noopener">store.steampowered.com/account/familymanagement</a>,
+        нажмите <code>F12</code> → вкладка <b>Network</b>, обновите страницу, найдите запрос
+        <code>GetSharedLibraryApps</code> и скопируйте значение <code>access_token</code> из его адреса.
+      </li>
+      <li>Вставьте токен в поле «webapi_token из сессии Steam» и нажмите «Получить игры».</li>
+    </ol>
+
+    <p class="dialog-note">
+      Токен действует около 24 часов и даёт доступ к вашей веб-сессии Steam, поэтому не публикуйте его
+      и не отправляйте никому. Приложение не запрашивает пароль, логин и cookies и не сохраняет токен:
+      он используется только в памяти на время запроса.
+    </p>
+
+    <div class="dialog-actions">
+      <a class="btn btn-secondary dialog-link" href="https://store.steampowered.com/pointssummary/ajaxgetasyncconfig" target="_blank" rel="noreferrer noopener">Открыть страницу токена</a>
+      <button type="button" class="btn btn-primary dialog-ok" id="token-dialog-ok">Понятно</button>
+    </div>
+  </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/app.js" type="module"></script>

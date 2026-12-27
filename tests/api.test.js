@@ -4,11 +4,17 @@ import { after, before, test } from 'node:test';
 
 import { createApp } from '../server/app.js';
 import {
+  EXPECTED_FAMILY_NAMES,
+  EXPECTED_FAMILY_PLAYABLE_NAMES,
   EXPECTED_FREE_NAMES,
   EXPECTED_NAMES,
   EXPECTED_PAID_NAMES,
+  FAMILY_GROUP_ID,
+  FAMILY_MEMBER_ID,
   PRIVATE_STEAM_ID,
+  PUBLIC_STEAM_ID,
   VALID_KEY,
+  makeWebapiToken,
   startMockSteam,
 } from './mock-steam.mjs';
 
@@ -214,6 +220,146 @@ test('недоступный Steam API обрабатывается без па�
   // Сервер продолжает работать после ошибки.
   const health = await fetch(`${base}/api/health`);
   assert.equal(health.status, 200);
+});
+
+
+async function postFamily(payload) {
+  const response = await fetch(`${base}/api/family-games`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+const familyToken = () => makeWebapiToken();
+
+test('семейный режим: объединённая библиотека без дублей, со счётчиками', async () => {
+  const token = familyToken();
+  const { status, body } = await postFamily({ webapiToken: token });
+
+  assert.equal(status, 200);
+  assert.equal(body.mode, 'family');
+  assert.deepEqual(body.names, EXPECTED_FAMILY_NAMES);
+  assert.equal(body.total, EXPECTED_FAMILY_NAMES.length);
+  assert.equal(body.personalCount, 3); // CS2, Portal 2, R.E.P.O.
+  assert.equal(body.familyCount, 3);   // Stardew Valley, White Knuckle, Satisfactory
+  assert.equal(body.unavailableCount, 1);
+  assert.equal(body.family.groupId, FAMILY_GROUP_ID);
+  assert.equal(body.family.memberCount, 3);
+
+  // Дубликат по AppID склеен, владельцы объединены.
+  const stardew = body.games.filter((game) => game.name === 'Stardew Valley');
+  assert.equal(stardew.length, 1);
+  assert.deepEqual(stardew[0].ownerSteamIds, [FAMILY_MEMBER_ID, '76561198000000077']);
+  assert.equal(stardew[0].ownedByMe, false);
+  assert.equal(stardew[0].playable, true);
+
+  // Недоступная для запуска игра присутствует, но помечена.
+  const satisfactory = body.games.find((game) => game.name === 'Satisfactory');
+  assert.equal(satisfactory.playable, false);
+  assert.equal(satisfactory.ownedByMe, false);
+
+  // Игра, принадлежащая и мне, и участнику семьи, считается личной.
+  const repo = body.games.find((game) => game.name === 'R.E.P.O.');
+  assert.equal(repo.ownedByMe, true);
+  assert.deepEqual(repo.ownerSteamIds.sort(), [FAMILY_MEMBER_ID, PUBLIC_STEAM_ID].sort());
+
+  // Список для копирования — только названия, без владельцев и пометок.
+  assert.equal(body.names.every((name) => typeof name === 'string' && !name.includes('(')), true);
+  // Токен не возвращается клиенту.
+  assert.equal(JSON.stringify(body).includes(token), false);
+});
+
+test('семейный режим: доступные игры можно отличить от всех', async () => {
+  const { body } = await postFamily({ webapiToken: familyToken() });
+  const playable = body.games.filter((game) => game.playable).map((game) => game.name);
+  assert.deepEqual(playable, EXPECTED_FAMILY_PLAYABLE_NAMES);
+  assert.equal(body.playableCount, EXPECTED_FAMILY_PLAYABLE_NAMES.length);
+});
+
+test('семейный режим: истёкший токен отклоняется до обращения к Steam', async () => {
+  const expired = makeWebapiToken({ expiresAtMs: Date.now() - 60_000 });
+  const { status, body } = await postFamily({ webapiToken: expired });
+
+  assert.equal(status, 401);
+  assert.equal(body.error.code, 'TOKEN_EXPIRED');
+  assert.match(body.error.hint, /нов/i);
+  assert.equal(JSON.stringify(body).includes(expired), false);
+});
+
+test('семейный режим: некорректный токен даёт понятную ошибку', async () => {
+  for (const token of ['', 'not-a-token', 'aaa.bbb', 'eyJhbGciOiJIUzI1NiJ9.notbase64.sig']) {
+    const { status, body } = await postFamily({ webapiToken: token });
+    assert.equal(status, 400, `токен: ${JSON.stringify(token)}`);
+    assert.ok(['TOKEN_REQUIRED', 'TOKEN_MALFORMED'].includes(body.error.code));
+  }
+});
+
+test('семейный режим: токен, отклонённый Steam, не утекает в ответ', async () => {
+  // Формально корректный JWT, но принадлежит неизвестному Steam аккаунту.
+  const token = makeWebapiToken({ steamId: '76561198000000123' });
+  const { status, body } = await postFamily({ webapiToken: token });
+
+  assert.equal(status, 403);
+  assert.equal(body.error.code, 'TOKEN_INVALID');
+  assert.match(body.error.hint, /токен/i);
+  assert.equal(JSON.stringify(body).includes(token), false);
+  assert.equal(JSON.stringify(body).includes('76561198000000123.sig'), false);
+});
+
+test('семейный режим: ссылка на профиль должна совпадать с владельцем токена', async () => {
+  const ok = await postFamily({
+    webapiToken: familyToken(),
+    profileUrl: `https://steamcommunity.com/profiles/${PUBLIC_STEAM_ID}/`,
+  });
+  assert.equal(ok.status, 200);
+
+  const mismatch = await postFamily({
+    webapiToken: familyToken(),
+    profileUrl: 'https://steamcommunity.com/profiles/76561198000000123/',
+  });
+  assert.equal(mismatch.status, 400);
+  assert.equal(mismatch.body.error.code, 'PROFILE_TOKEN_MISMATCH');
+});
+
+test('семейный режим: аккаунт без Steam Families', async () => {
+  const lonely = await startMockSteam({ noFamilyGroup: true });
+  const savedBase = process.env.STEAM_API_BASE_URL;
+  process.env.STEAM_API_BASE_URL = lonely.url;
+
+  try {
+    const { status, body } = await postFamily({ webapiToken: familyToken() });
+    assert.equal(status, 404);
+    assert.equal(body.error.code, 'NO_FAMILY_GROUP');
+  } finally {
+    process.env.STEAM_API_BASE_URL = savedBase;
+    await lonely.close();
+  }
+});
+
+test('семейный режим: пустая семейная библиотека', async () => {
+  const empty = await startMockSteam({ familyWithoutGames: true });
+  const savedBase = process.env.STEAM_API_BASE_URL;
+  process.env.STEAM_API_BASE_URL = empty.url;
+
+  try {
+    const { status, body } = await postFamily({ webapiToken: familyToken() });
+    assert.equal(status, 404);
+    assert.equal(body.error.code, 'EMPTY_FAMILY_LIBRARY');
+  } finally {
+    process.env.STEAM_API_BASE_URL = savedBase;
+    await empty.close();
+  }
+});
+
+test('семейный режим: токен принимается в виде JSON со страницы токена', async () => {
+  const token = familyToken();
+  const json = JSON.stringify({ success: true, data: { webapi_token: token } });
+  const { status, body } = await postFamily({ webapiToken: json });
+
+  assert.equal(status, 200);
+  assert.deepEqual(body.names, EXPECTED_FAMILY_NAMES);
 });
 
 test('frontend отдаётся локальным сервером', async () => {
